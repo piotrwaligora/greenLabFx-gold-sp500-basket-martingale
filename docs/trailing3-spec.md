@@ -118,3 +118,12 @@ Best points on MT5 grid edges: B version B (lowest X3 5, arming 1 x TP the lower
 (research-b `orders/glfx-t3ext2.json`): B version B at arming 0.5 and 1 x TP with X3 3-5 and 4,380-8,760 h; C version A
 at arming 0.5 and 0.75 x TP with X3 5-10 and 168-336 h. C version B is judged when its runs end (amendment 4 only if
 it also sits on an edge). B version A gets no extension (0.32-0.35 everywhere, no better than without trailing).
+
+## Amendment 4 (6 December 2026, 20:08; Piotr's request)
+
+Family D was tested without a cap on additions, which needs the most capital to survive a joint 40% fall of gold and
+the S&P 500 (stress table in the report). Two more optimisations (research-b `orders/glfx-t3ext3.json`): family D with
+its trailing family centres (runner: arming 0.25%, X1 0.5, X2 1, 4,380 h, X3 4-5; waiting: arming 0.25%, X1 0.5, X2
+1.5, 168 h, X3 5-7.5) and `InpMaxLevels` 1-3. Reported next to the uncapped results with the capital each cap needs.
+C version B (best 0.43, family floor 0.41, on the arming and X3 edges) gets no extension: it is below 0.5 and the
+study ends with this report (Piotr: trailing is the last study).
