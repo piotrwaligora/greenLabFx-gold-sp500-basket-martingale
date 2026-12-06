@@ -79,3 +79,24 @@ can pass (validated simulator); B and C rows are indicative.
 - MT5 results are final and override the screen. Reported next to them: simulator vs MT5 trades and net
   (agreement within 5% expected for D).
 - Closed data stays closed: nothing before 2013-10-16 or after 2026-10-09.
+
+## Amendment 1 (6 December 2026, 13:25; before any MT5 number of families B and C was seen)
+
+Recorded after the screen and after the first three MT5 optimisations (family D). Piotr's decisions in brackets.
+
+1. **MT5 grid** (Piotr: a narrowed MT5 optimisation of about 8 hours instead of the 6-18 single runs of §4):
+   per family and version, `InpLeg3TrailPct` x `InpLeg3MaxHours` around the screen's best configuration, with the
+   arming level fixed per run at two values; the grid goes past the screen's edges (X3 up to 10%, arming down to
+   0.25 x TP, time limit up to 8,760 h); X1 and X2 fixed at the screen's best (they changed little). 12 runs of 6
+   passes (RAM: at most about 7 agents). Orders: research-b `orders/glfx-t3opt.json`.
+2. **Two answers, both reported** (Piotr: "i tak, i tak" - the best point and the family; he decides later which
+   one is likelier to repeat):
+   - *Best point*: the highest CAGR/DD.
+   - *Trailing family*: the configuration with the highest **neighbourhood score** = the lowest CAGR/DD of the
+     configuration and all its one-step neighbours (simulator: X1, X2, X3, time limit, arming; MT5: X3, time limit,
+     arming), among configurations whose every full calendar year 2014-2025 has a non-negative official result.
+     Ties: higher CAGR. The family's .set is that centre, not the best point.
+3. **Official basis for MT5 passes**: optimisation reports carry no deal list, so the official number = MT5 tester
+   basis + (simulator official - simulator tester) of the same configuration (nearest simulator configuration when
+   the MT5 point lies outside the simulator grid; marked so). Single MT5 runs of the chosen .set files are left to
+   Piotr (his request: he runs the best parameters himself).
