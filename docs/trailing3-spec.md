@@ -100,3 +100,13 @@ Recorded after the screen and after the first three MT5 optimisations (family D)
    basis + (simulator official - simulator tester) of the same configuration (nearest simulator configuration when
    the MT5 point lies outside the simulator grid; marked so). Single MT5 runs of the chosen .set files are left to
    Piotr (his request: he runs the best parameters himself).
+
+## Amendment 2 (6 December 2026, 13:30; Piotr: replan runs at the edges so that the final report is solid)
+
+Family D, before the last D run (version B, arming 0.5 x TP) and before any B or C number: the best points sit on
+the MT5 grid edges, so four more optimisations go past them (research-b `orders/glfx-t3ext1.json`): version A at
+arming 0.125 x TP (X3 5-10, 168-336 h) and at 0.25 x TP with X3 10-15 (168-336 h); version B at arming 0.125 and
+0.25 x TP with X3 3-5 and 2,190-4,380 h. Points that repeat an earlier pass are a reproducibility check. The same
+best-point / family rule (amendment 1) applies to the union of all passes of a family and version. Families B and C
+get the same treatment after their runs if their best points sit on an edge (amendment 3, written before their
+extension runs).
