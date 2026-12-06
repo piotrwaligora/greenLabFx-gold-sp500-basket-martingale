@@ -127,3 +127,9 @@ its trailing family centres (runner: arming 0.25%, X1 0.5, X2 1, 4,380 h, X3 4-5
 1.5, 168 h, X3 5-7.5) and `InpMaxLevels` 1-3. Reported next to the uncapped results with the capital each cap needs.
 C version B (best 0.43, family floor 0.41, on the arming and X3 edges) gets no extension: it is below 0.5 and the
 study ends with this report (Piotr: trailing is the last study).
+
+## Amendment 5 (6 December 2026, 23:35)
+
+After amendment 2 the family D runner reads 0.55-0.64 over arming 0.125-0.5% x X3 3-5% x 4,380-8,760 h, best at
+X3 = 3, again the lowest value tested. One more optimisation (research-b `orders/glfx-t3ext4.json`): arming 0.25%,
+X3 1.5-2.5, 4,380-8,760 h, queued after amendment 4.
