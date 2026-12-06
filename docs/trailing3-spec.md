@@ -110,3 +110,11 @@ arming 0.125 x TP (X3 5-10, 168-336 h) and at 0.25 x TP with X3 10-15 (168-336 h
 best-point / family rule (amendment 1) applies to the union of all passes of a family and version. Families B and C
 get the same treatment after their runs if their best points sit on an edge (amendment 3, written before their
 extension runs).
+
+## Amendment 3 (6 December 2026, 19:15; before any number of family C version B)
+
+Best points on MT5 grid edges: B version B (lowest X3 5, arming 1 x TP the lower of its two values) and C version A
+(arming 0.5 x TP the higher of its two values, 168 h the longer time). Four more optimisations
+(research-b `orders/glfx-t3ext2.json`): B version B at arming 0.5 and 1 x TP with X3 3-5 and 4,380-8,760 h; C version A
+at arming 0.5 and 0.75 x TP with X3 5-10 and 168-336 h. C version B is judged when its runs end (amendment 4 only if
+it also sits on an edge). B version A gets no extension (0.32-0.35 everywhere, no better than without trailing).
