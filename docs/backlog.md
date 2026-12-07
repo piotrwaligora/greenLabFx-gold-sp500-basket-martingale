@@ -283,6 +283,22 @@ extended at the edges by pre-recorded amendments 1-5). 30,000 USD, base 0.03 lot
 - Same 13 years searched many times: the closed data remain the real test. Piotr: trailing is the last study of
   greenLabFx; a final project report follows.
 
+### Conclusion of study #5 (7 December 2026)
+
+ETF rules on S&P 500 alone and gold + S&P 500 (spec `docs/study5-spec.md`, numbers `results/study5/README.md`):
+trend filter SMA, volatility targeting, drawdown floor, rebalancing and three pairs, 879 variants, tuned on
+1929/1971-2011 and tested unchanged on 2013-2026. The success criterion is open (candidate criteria K1-K4).
+
+- In the tuning segment the rules beat the benchmark by 2-7 points at a 20-34% bad-window drawdown and cut crash
+  losses several-fold; in the 2013-2026 test most of them lose to plain leverage (fast V-shaped falls; a monthly SMA
+  exits late and re-enters late). The tuning winner meets no criterion in the test.
+- Holding in both segments, weaker in the test: SMA200 + volatility target 20% (cap 2×) on the S&P alone (test +2.4
+  points, DD 22%) and on gold + S&P (+1.4, DD 21%); the defensive gold + S&P 1× with SMA200 + 20% floor (−2.9 points,
+  DD 15%, K4 in 84% of test windows).
+- The floor's "signal" resume can lock the portfolio in cash for years (2023-2026 in the test); "peak" resume does not.
+- PIT 19% costs the rules 0.5-1.5 points; switching by deposits only loses almost all protection.
+- Plain gold + S&P 2× yearly meets K2 in every test window but in 2% of 1971-2011 windows (DD up to 76%).
+
 ## Considered, low priority
 
 - **Both-legs profit exit** (close when each leg is up at least Y%): a stricter form of the basket take profit. It
