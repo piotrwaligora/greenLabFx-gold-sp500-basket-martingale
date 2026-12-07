@@ -7,7 +7,7 @@
 //| independently reviewed by Codex (OpenAI).                        |
 //+------------------------------------------------------------------+
 #property copyright "Copyright (c) 2026 greenLab (Piotr). All rights reserved."
-#property version   "1.04"
+#property version   "1.05"
 #property description "Buy-only gold + S&P 500 basket martingale (research EA). Rules: docs/spec.md"
 
 #include <Trade\Trade.mqh>
@@ -53,6 +53,14 @@ input int                   InpRetryCooldownSec          = 60;                  
 input int                   InpMaxLogLines               = 20000;                // Hard cap on printed event lines per run
 input string                InpRunTag                    = "";                   // Non-empty: OnTester writes a one-line pass summary to Common\Files\glfx_s2\<tag>_<maxlevels>_<cut>.csv
 
+input int    InpTrailMode       = 0;    // 0 legacy exits, 1 three legs, 2 detached runner
+input double InpTrailArmPct     = 1.0;  // % of open invested notional
+input double InpLeg1TrailPct    = 0.1;
+input double InpLeg2TrailPct    = 0.5;
+input double InpLeg3TrailPct    = 2.0;
+input int    InpLeg3MaxHours    = 0;    // elapsed hours from arming, zero disables
+input double InpLotPctOfBalance = 0.0;  // basket allocation at first entry, zero uses fixed base
+
 //--- exit reasons
 enum ENUM_GLFX_EXIT
   {
@@ -64,6 +72,7 @@ enum ENUM_GLFX_EXIT
    GLFX_EXIT_EXTERNAL,
    GLFX_EXIT_INCOMPLETE,
    GLFX_EXIT_CUT,
+   GLFX_EXIT_TRAIL,
    GLFX_EXIT_COUNT
   };
 
@@ -79,6 +88,7 @@ string ExitName(const int reason)
   {
    switch(reason)
      {
+      case GLFX_EXIT_TRAIL:      return "three_leg_exit";
       case GLFX_EXIT_TP:         return "take_profit";
       case GLFX_EXIT_DIVERGENCE: return "divergence_cut";
       case GLFX_EXIT_BREAKEVEN:  return "breakeven";
@@ -134,6 +144,32 @@ datetime g_nextEntryCheck     = 0;
 datetime g_nextMarginCheck    = 0;
 datetime g_nextCloseTry       = 0;
 string   g_gvPrefix           = "";
+
+// Each book owns the tickets from one arming event, even after a new cycle starts.
+// Original step counts and the pending cumulative target make retries idempotent.
+struct TrailTicket
+  {
+   ulong ticket;
+   long  identifier;
+   int   steps;
+  };
+class TrailBook
+  {
+public:
+   long cycle;
+   datetime armed;
+   datetime retry;
+   double peak;
+   int done;                    // number of confirmed closed legs, 0..3
+   int target;                  // number requested, latched until filled
+   int reason;                  // latched until the requested close is complete
+   bool runner;
+   TrailTicket tickets[];
+  };
+TrailBook *g_books[];
+long g_legCount[3];
+double g_cycleBase = 0.0;
+datetime g_nextStateRefresh = 0;
 
 //--- statistics for the summary
 long     g_basketsOpened      = 0;
@@ -330,12 +366,25 @@ double CommissionRate(const string sym)
   }
 
 //--- the selected position belongs to this EA (magic + one of the two symbols)
-bool IsOurPosition(string &sym)
+bool OwnPosition(string &sym)
   {
    if(PositionGetInteger(POSITION_MAGIC) != InpMagic)
       return false;
    sym = PositionGetString(POSITION_SYMBOL);
    return (sym == InpGoldSymbol || sym == InpIndexSymbol);
+  }
+
+bool IsOurPosition(string &sym)
+  {
+   if(!OwnPosition(sym))
+      return false;
+   // All v1.04 basket operations (including rollback) exclude detached tickets.
+   for(int i = 0; i < ArraySize(g_books); i++)
+      if(g_books[i].runner)
+         for(int j = 0; j < ArraySize(g_books[i].tickets); j++)
+            if(g_books[i].tickets[j].identifier == PositionGetInteger(POSITION_IDENTIFIER))
+               return false;
+   return true;
   }
 
 int LevelFromComment(const string comment)
@@ -499,6 +548,7 @@ double GvOr(const string key, const double fallback, bool &found)
 
 void SaveCycleState()
   {
+   if(InpLotPctOfBalance > 0) GvSet("BASE", g_cycleBase);
    GvSet("B0",    g_B0);
    GvSet("E0",    g_E0);
    GvSet("PL",    g_plAtLastFill);
@@ -512,7 +562,7 @@ void SaveCycleState()
 
 void ClearCycleState()
   {
-   string keys[] = {"B0", "E0", "PL", "LFG", "LFI", "LVL", "CYC", "START", "CLS"};
+   string keys[] = {"BASE", "B0", "E0", "PL", "LFG", "LFI", "LVL", "CYC", "START", "CLS"};
    for(int i = 0; i < ArraySize(keys); i++)
       GlobalVariableDel(g_gvPrefix + keys[i]);
   }
@@ -539,18 +589,31 @@ void RestoreState()
       return;
      }
    bool f = false;
+   RestoreTrailBooks();
+   g_cycleId = (long)GvOr("SEQ", 0.0, f);
+   g_cycleBase = GvOr("BASE", InpBaseGoldLots, f);
    g_flatSince = (datetime)(long)GvOr("FLAT", 0.0, f);
    g_cutPauseUntil = (datetime)(long)GvOr("CUTP", 0.0, f);
    g_bhDone    = (GvOr("BH", 0.0, f) > 0.0);
    g_stopOut   = (GvOr("SO", 0.0, f) > 0.0);
    datetime lastStart = (datetime)(long)GvOr("START", 0.0, f);
+   for(int i = 0; i < ArraySize(g_books); i++)
+     {
+      g_cycleId = MathMax(g_cycleId, g_books[i].cycle);
+      if(lastStart == 0 || lastStart > g_books[i].armed) lastStart = g_books[i].armed;
+     }
    if(!g_stopOut && lastStart > 0 && StopOutInHistory(lastStart))
      {
       g_stopOut = true;
       GvSet("SO", 1.0);
      }
    int cls = (int)GvOr("CLS", 0.0, f);
-   if(CountOurPositions() == 0 && cls != GLFX_EXIT_CUT)
+   long activeCycle = (long)GvOr("CYC", 0, f);
+   for(int i = ArraySize(g_books)-1; i >= 0; i--)
+      if(g_books[i].done == 3 && (g_books[i].runner || g_books[i].cycle != activeCycle))
+         ForgetTrail(i);
+   int pendingTrail = TrailIndex(activeCycle);
+   if(CountOurPositions() == 0 && cls != GLFX_EXIT_CUT && (pendingTrail < 0 || g_books[pendingTrail].runner))
      {
       ClearCycleState();
       return;
@@ -851,7 +914,7 @@ void EndCycle(const int reason)
 
 int CheckExit(const Basket &b, const MqlTick &tg, const MqlTick &ti)
   {
-   if(b.investedValid && b.pl >= InpBasketTPPct / 100.0 * b.invested)
+   if(InpTrailMode == 0 && b.investedValid && b.pl >= InpBasketTPPct / 100.0 * b.invested)
       return GLFX_EXIT_TP;
    if(InpDivergencePct > 0.0 && b.avgGold > 0.0 && b.avgIndex > 0.0)
      {
@@ -863,7 +926,7 @@ int CheckExit(const Basket &b, const MqlTick &tg, const MqlTick &ti)
      }
    if(InpBasketCutPct > 0.0 && g_E0 > 0.0 && b.pl <= -InpBasketCutPct / 100.0 * g_E0)
       return GLFX_EXIT_CUT;
-   if(InpDivergencePct > 0.0 && g_level >= 1 && b.pl >= 0.0)
+   if(TrailIndex(g_cycleId) < 0 && InpDivergencePct > 0.0 && g_level >= 1 && b.pl >= 0.0)
       return GLFX_EXIT_BREAKEVEN;
    return GLFX_EXIT_NONE;
   }
@@ -895,7 +958,7 @@ void TryAddition(const Basket &b, const MqlTick &tg, const MqlTick &ti)
       return;
 
    int    next = g_level + 1;
-   double vg   = RoundVolume(InpGoldSymbol, InpBaseGoldLots * MathPow(InpMultiplier, next));
+   double vg   = RoundVolume(InpGoldSymbol, (InpLotPctOfBalance > 0 ? g_cycleBase : InpBaseGoldLots) * MathPow(InpMultiplier, next));
    double vi   = IndexVolumeFor(vg, tg.ask, ti.ask);
    if(vg <= 0.0 || vi <= 0.0)
       return;
@@ -945,7 +1008,15 @@ void TryEntry(const MqlTick &tg, const MqlTick &ti)
       return;
    if(!TradingAllowedNow())
       return;
-   double vg = RoundVolume(InpGoldSymbol, InpBaseGoldLots);
+   double base = InpBaseGoldLots;
+   if(InpLotPctOfBalance > 0.0)
+     {
+      double perLot = SymbolInfoDouble(InpGoldSymbol, SYMBOL_TRADE_CONTRACT_SIZE) * tg.ask;
+      if(perLot <= 0.0)
+         return;
+      base = AccountInfoDouble(ACCOUNT_BALANCE) * InpLotPctOfBalance / 100.0 * InpGoldWeightPct / 100.0 / perLot;
+     }
+   double vg = RoundVolume(InpGoldSymbol, base);
    double vi = IndexVolumeFor(vg, tg.ask, ti.ask);
    if(vg <= 0.0 || vi <= 0.0)
       return;
@@ -969,6 +1040,8 @@ void TryEntry(const MqlTick &tg, const MqlTick &ti)
       return;
    g_E0 = (res == GLFX_OPEN_OK) ? AccountInfoDouble(ACCOUNT_EQUITY) : 0.0;
    g_cycleId++;
+   g_cycleBase = vg;
+   if(InpTrailMode > 0) GvSet("SEQ", (double)g_cycleId);
    g_inCycle       = true;
    g_level         = 0;
    g_B0            = b0;
@@ -995,12 +1068,330 @@ void TryEntry(const MqlTick &tg, const MqlTick &ti)
                     vgf, fg, vif, fi, g_B0));
   }
 
+// T3 state is keyed by cycle and stable position identifier. Ticket numbers never
+// pass through a double. On recovery the broker's remaining volume is authoritative.
+string TrailKey(const long cycle)
+  {
+   return "T" + IntegerToString(cycle) + ".";
+  }
+
+int TrailIndex(const long cycle)
+  {
+   for(int i = 0; i < ArraySize(g_books); i++)
+      if(g_books[i].cycle == cycle) return i;
+   return -1;
+  }
+
+enum ENUM_TRAIL_REASON
+  {
+   TRAIL_DISTANCE, TRAIL_MAX, TRAIL_FLOOR, TRAIL_DIV, TRAIL_SO, TRAIL_CUT, TRAIL_END, TRAIL_EXTERNAL
+  };
+
+string TrailReason(const int reason, const int leg)
+  {
+   if(reason == TRAIL_DISTANCE) return "leg" + IntegerToString(leg);
+   if(reason == TRAIL_MAX) return "max_hold";
+   if(reason == TRAIL_FLOOR) return "runner_floor";
+   if(reason == TRAIL_DIV) return "divergence_cut";
+   if(reason == TRAIL_SO) return "stop_out";
+   if(reason == TRAIL_CUT) return "basket_cut";
+   if(reason == TRAIL_END) return "tester_end";
+   return "closed_externally";
+  }
+
+void SaveTrailProgress(TrailBook &b)
+  {
+   int state = b.done + 4*b.target + 16*b.reason + (b.runner ? 256 : 0);
+   GvSet(TrailKey(b.cycle) + "S", state);
+   if(!MQLInfoInteger(MQL_TESTER)) GlobalVariablesFlush();
+  }
+
+TrailBook *NewTrailBook(const long cycle, const datetime armed, const double peak)
+  {
+   TrailBook *b = new TrailBook;
+   b.cycle = cycle;
+   b.armed = armed;
+   b.peak = peak;
+   b.done = 0;
+   b.target = 0;
+   b.reason = TRAIL_DISTANCE;
+   b.runner = false;
+   b.retry = 0;
+   int size = ArraySize(g_books);
+   ArrayResize(g_books, size + 1);
+   g_books[size] = b;
+   return b;
+  }
+
+void TrackTicket(TrailBook &b, const ulong ticket, const long id, const int steps)
+  {
+   int n = ArraySize(b.tickets);
+   ArrayResize(b.tickets, n + 1);
+   b.tickets[n].ticket = ticket;
+   b.tickets[n].identifier = id;
+   b.tickets[n].steps = steps;
+  }
+
+void RestoreTrailBooks()
+  {
+   string prefix = g_gvPrefix + "T";
+   for(int i = GlobalVariablesTotal()-1; i >= 0; i--)
+     {
+      string key = GlobalVariableName(i);
+      if(StringFind(key, prefix) != 0 || StringSubstr(key, StringLen(key)-2) != ".A") continue;
+      long cycle = StringToInteger(StringSubstr(key, StringLen(prefix)));
+      string stem = TrailKey(cycle);
+      bool found;
+      TrailBook *b = NewTrailBook(cycle, (datetime)(long)GlobalVariableGet(key), GvOr(stem+"P", 0, found));
+      int state = (int)GvOr(stem+"S", 0, found);
+      b.done = state % 4;
+      b.target = (state / 4) % 4;
+      b.reason = (state / 16) % 16;
+      b.runner = state >= 256;
+      for(int j = PositionsTotal()-1; j >= 0; j--)
+        {
+         ulong ticket = PositionGetTicket(j);
+         string sym;
+         if(ticket == 0 || !OwnPosition(sym)) continue;
+         long id = PositionGetInteger(POSITION_IDENTIFIER);
+         int steps = (int)GvOr(stem + "V" + IntegerToString(id), 0, found);
+         if(found) TrackTicket(b, ticket, id, steps);
+        }
+      Log(StringFormat("restored trail cycle %I64d, runner %d, confirmed %d, target %d, tickets %d",
+                       cycle, (int)b.runner, b.done, b.target, ArraySize(b.tickets)));
+     }
+  }
+
+void RefreshTrailRecords()
+  {
+   // Terminal globals expire after four weeks without access. A quiet runner can
+   // remain open for months, including while its parent cycle is already flat.
+   if(TimeCurrent() < g_nextStateRefresh || MQLInfoInteger(MQL_TESTER)) return;
+   g_nextStateRefresh = TimeCurrent() + 86400;
+   if(g_inCycle) SaveCycleState();
+   GvSet("SEQ", (double)g_cycleId);
+   for(int i = 0; i < ArraySize(g_books); i++)
+     {
+      TrailBook *b = g_books[i];
+      string stem = TrailKey(b.cycle);
+      for(int k = 0; k < ArraySize(b.tickets); k++)
+         GvSet(stem + "V" + IntegerToString(b.tickets[k].identifier), b.tickets[k].steps);
+      GvSet(stem+"A", (double)b.armed);
+      GvSet(stem+"P", b.peak);
+      SaveTrailProgress(b);
+     }
+  }
+
+void ArmTrail(const double ratio)
+  {
+   TrailBook *b = NewTrailBook(g_cycleId, TimeCurrent(), ratio);
+   string stem = TrailKey(b.cycle);
+   for(int i = PositionsTotal()-1; i >= 0; i--)
+     {
+      ulong ticket = PositionGetTicket(i);
+      string sym;
+      if(ticket == 0 || !IsOurPosition(sym)) continue;
+      long id = PositionGetInteger(POSITION_IDENTIFIER);
+      int n = (int)MathRound(PositionGetDouble(POSITION_VOLUME) / SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP));
+      TrackTicket(b, ticket, id, n);
+      GvSet(stem + "V" + IntegerToString(id), n);
+     }
+   GvSet(stem+"P", ratio);
+   GvSet(stem+"A", (double)b.armed);
+   SaveTrailProgress(b);
+   Log(StringFormat("cycle %I64d armed, r %.6f, tickets %d", b.cycle, ratio, ArraySize(b.tickets)));
+  }
+
+bool SelectTrailTicket(TrailTicket &p)
+  {
+   if(PositionSelectByTicket(p.ticket) && PositionGetInteger(POSITION_IDENTIFIER) == p.identifier)
+      return true;
+   // Swap re-openings can replace a ticket while preserving its identifier.
+   for(int i = PositionsTotal()-1; i >= 0; i--)
+     {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket != 0 && PositionGetInteger(POSITION_IDENTIFIER) == p.identifier)
+        {
+         p.ticket = ticket;
+         return true;
+        }
+     }
+   return false;
+  }
+
+bool ReduceTicket(TrailTicket &p, const int leg)
+  {
+   int keep = (leg == 3) ? 0 : p.steps - leg*(p.steps/3);
+   for(int attempt = 1; attempt <= InpMaxRetries; attempt++)
+     {
+      if(!SelectTrailTicket(p)) return true;
+      string sym = PositionGetString(POSITION_SYMBOL);
+      double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
+      if(step <= 0) return false;
+      int current = (int)MathRound(PositionGetDouble(POSITION_VOLUME)/step);
+      if(current <= keep) return true;
+      MqlTick gold, idx;
+      if(!QuotesFresh(gold, idx)) return false;
+      g_trade.SetTypeFillingBySymbol(sym);
+      if(keep == 0)
+         g_trade.PositionClose(p.ticket, (ulong)InpDeviationPoints);
+      else
+         g_trade.PositionClosePartial(p.ticket, NormalizeDouble((current-keep)*step, VolumeDigits(step)),
+                                      (ulong)InpDeviationPoints);
+      uint rc = g_trade.ResultRetcode();
+      if(!SelectTrailTicket(p) || (int)MathRound(PositionGetDouble(POSITION_VOLUME)/step) <= keep)
+         return true;
+      if(rc != TRADE_RETCODE_DONE && rc != TRADE_RETCODE_DONE_PARTIAL)
+        {
+         LogRefusal(StringFormat("leg %d close #%I64u", leg, p.ticket), rc, attempt);
+         if(!IsRetryable(rc)) break;
+        }
+      if(attempt < InpMaxRetries && InpRetryDelayMs > 0) Sleep(InpRetryDelayMs);
+     }
+   return false;
+  }
+
+void CountTrailLeg(TrailBook &b)
+  {
+   g_legCount[b.done]++;
+   b.done++;
+   Log(StringFormat("cycle %I64d leg %d closed: %s", b.cycle, b.done, TrailReason(b.reason, b.done)));
+  }
+
+void ForgetTrail(const int i)
+  {
+   GlobalVariablesDeleteAll(g_gvPrefix + TrailKey(g_books[i].cycle));
+   delete g_books[i];
+   ArrayRemove(g_books, i, 1);
+  }
+
+bool TrailRatio(TrailBook &b, double &ratio, bool &hasPositions)
+  {
+   hasPositions = false;
+   double pl = 0.0, cost = 0.0;
+   for(int i = 0; i < ArraySize(b.tickets); i++)
+     {
+      if(!SelectTrailTicket(b.tickets[i])) continue;
+      hasPositions = true;
+      string sym = PositionGetString(POSITION_SYMBOL);
+      double v = PositionGetDouble(POSITION_VOLUME);
+      double perLot = NotionalPerLot(sym, PositionGetDouble(POSITION_PRICE_OPEN));
+      if(perLot <= 0) return false;
+      cost += v * perLot;
+      pl += PositionGetDouble(POSITION_PROFIT) - v * CommissionRate(sym) * 2.0;
+      if(InpIncludeSwap) pl += PositionGetDouble(POSITION_SWAP);
+     }
+   if(cost <= 0) return false;
+   ratio = pl / cost;
+   return true;
+  }
+
+// Compute all thresholds from one quote before submitting any partial close.
+void ManageTrail(const int i, const bool valued, const double ratio, const int forced)
+  {
+   TrailBook *b = g_books[i];
+   datetime now = TimeCurrent();
+   int target = b.target, reason = b.reason;
+   if(valued && ratio > b.peak)
+     {
+      b.peak = ratio;
+      GvSet(TrailKey(b.cycle)+"P", ratio);
+     }
+   if(forced != TRAIL_DISTANCE || (InpLeg3MaxHours > 0 && now-b.armed >= (long)InpLeg3MaxHours*3600))
+     {
+      target = 3;
+      reason = (forced != TRAIL_DISTANCE) ? forced : TRAIL_MAX;
+     }
+   else if(valued)
+     {
+      if(!b.runner && b.done == 0)
+        {
+         bool zero = true;
+         for(int k = 0; k < ArraySize(b.tickets); k++)
+            if(b.tickets[k].steps >= 3) zero = false;
+         if(zero) target = MathMax(target, 2);
+        }
+      if(ratio <= b.peak-InpLeg1TrailPct/100) target = MathMax(target, 1);
+      if(ratio <= b.peak-InpLeg2TrailPct/100) target = MathMax(target, 2);
+      if(ratio <= b.peak-InpLeg3TrailPct/100) target = 3;
+      if(b.runner && ratio <= 0 && b.peak-InpLeg3TrailPct/100 <= 0 && b.target < 3)
+        {
+         target = 3;
+         reason = TRAIL_FLOOR;
+        }
+     }
+   if(target != b.target || reason != b.reason)
+     {
+      b.target = target;
+      b.reason = reason;
+      SaveTrailProgress(b);
+     }
+   if(now < b.retry) return;
+   while(b.done < b.target)
+     {
+      bool complete = true;
+      for(int k = 0; k < ArraySize(b.tickets); k++)
+         if(!ReduceTicket(b.tickets[k], b.done+1)) complete = false;
+      if(!complete)
+        {
+         b.retry = now + MathMax(InpRetryCooldownSec, 5);
+         return;
+        }
+      CountTrailLeg(b);
+      SaveTrailProgress(b);
+     }
+   if(b.done == 3)
+     {
+      bool wasRunner = b.runner;
+      if(wasRunner) Log(StringFormat("runner close cycle %I64d: %s", b.cycle, TrailReason(b.reason, 3)));
+      int exitReason = GLFX_EXIT_TRAIL;
+      if(b.reason == TRAIL_DIV) exitReason = GLFX_EXIT_DIVERGENCE;
+      if(b.reason == TRAIL_SO) exitReason = GLFX_EXIT_STOPOUT;
+      if(b.reason == TRAIL_CUT) exitReason = GLFX_EXIT_CUT;
+      if(b.reason == TRAIL_EXTERNAL) exitReason = GLFX_EXIT_EXTERNAL;
+      if(!wasRunner) EndCycle(exitReason);
+      ForgetTrail(i);
+     }
+   else if(!b.runner && InpTrailMode == 2 && b.done == 2)
+     {
+      b.runner = true;
+      GvSet("FLAT", (double)now);
+      SaveTrailProgress(b);
+      Log(StringFormat("runner start cycle %I64d, peak %.6f", b.cycle, b.peak));
+      EndCycle(GLFX_EXIT_TRAIL);
+      double runnerRatio = 0.0;
+      bool hasPositions;
+      bool valid = TrailRatio(b, runnerRatio, hasPositions);
+      ManageTrail(i, valid, runnerRatio, hasPositions ? TRAIL_DISTANCE : TRAIL_EXTERNAL);
+     }
+  }
+
+void FinishTesterLegs(const bool stopOut)
+  {
+   // The tester liquidates remaining tickets itself on the final quote.
+   for(int i = 0; i < ArraySize(g_books); i++)
+     {
+      TrailBook *b = g_books[i];
+      b.reason = stopOut ? TRAIL_SO : TRAIL_END;
+      while(b.done < 3) CountTrailLeg(b);
+      if(b.runner) Log(StringFormat("runner close cycle %I64d: %s", b.cycle, TrailReason(b.reason, 3)));
+     }
+  }
+
 void ManageCycle(const MqlTick &tg, const MqlTick &ti)
   {
    Basket b;
    ReadBasket(b, tg.bid, ti.bid);
+   int trail = TrailIndex(g_cycleId);
    if(b.nGold + b.nIndex == 0)
      {
+      if(trail >= 0 && !g_books[trail].runner)
+        {
+         int forced = g_stopOut ? TRAIL_SO : TRAIL_EXTERNAL;
+         if(!g_stopOut && g_books[trail].target == 3) forced = TRAIL_DISTANCE;
+         ManageTrail(trail, false, 0, forced);
+         return;
+        }
       // every position is gone: our own close finished, or the broker / a person closed them
       EndCycle(g_closing ? g_pendingReason : (g_stopOut ? GLFX_EXIT_STOPOUT : GLFX_EXIT_EXTERNAL));
       return;
@@ -1011,6 +1402,11 @@ void ManageCycle(const MqlTick &tg, const MqlTick &ti)
       g_needPlInit   = false;
      }
    UpdateRiskStats(b);
+   if(g_stopOut && trail >= 0)
+     {
+      ManageTrail(trail, false, 0, TRAIL_SO);
+      return;
+     }
    if(g_stopOut && !g_closing)
       StartClosing(GLFX_EXIT_STOPOUT);   // a stop-out closed part of the basket: close the rest and stop
    if(!g_closing)
@@ -1022,7 +1418,20 @@ void ManageCycle(const MqlTick &tg, const MqlTick &ti)
          g_oneLegLogged = true;
          Log(StringFormat("cycle %I64d has only one leg left (closed outside the EA); managing what remains", g_cycleId));
         }
+      if(InpTrailMode > 0 && trail < 0 && b.investedValid && b.pl >= InpTrailArmPct/100*b.invested)
+        {
+         ArmTrail(b.pl/b.invested);
+         trail = TrailIndex(g_cycleId);
+        }
       int reason = CheckExit(b, tg, ti);
+      if(trail >= 0)
+        {
+         int forced = TRAIL_DISTANCE;
+         if(reason == GLFX_EXIT_DIVERGENCE) forced = TRAIL_DIV;
+         if(reason == GLFX_EXIT_CUT) forced = TRAIL_CUT;
+         ManageTrail(trail, b.investedValid, b.investedValid ? b.pl/b.invested : 0.0, forced);
+         return;
+        }
       if(reason == GLFX_EXIT_NONE)
         {
          TryAddition(b, tg, ti);
@@ -1052,6 +1461,10 @@ void ManageCycle(const MqlTick &tg, const MqlTick &ti)
 //+------------------------------------------------------------------+
 int OnInit()
   {
+   if(InpTrailMode < 0 || InpTrailMode > 2 || !(InpLotPctOfBalance >= 0 && InpLotPctOfBalance <= 100) ||
+      !(InpTrailArmPct > 0 && InpLeg1TrailPct > 0 && InpLeg1TrailPct <= InpLeg2TrailPct &&
+        InpLeg2TrailPct <= InpLeg3TrailPct) || InpLeg3MaxHours < 0)
+      return InitFail("invalid trailing or balance-sizing inputs", INIT_PARAMETERS_INCORRECT);
    if(InpGoldSymbol == "" || InpIndexSymbol == "" || InpGoldSymbol == InpIndexSymbol ||
       InpGoldWeightPct <= 0.0 || InpGoldWeightPct >= 100.0 || InpBaseGoldLots <= 0.0 ||
       InpMultiplier < 1.0 || InpAddTriggerPct <= 0.0 || InpMaxLevels < 0 || InpBasketTPPct <= 0.0 ||
@@ -1097,7 +1510,7 @@ int OnInit()
    g_gvPrefix = StringFormat("GLFX.%08X.", Fnv1a32(identity));   // 14 characters, far below the 63-character limit
    RestoreState();
 
-   Log(StringFormat("start v1.04: mode %d, %s + %s, gold weight %.1f%%, base %.2f lots, multiplier %.2f, trigger mode %d at %.2f%%, "
+   Log(StringFormat("start v1.05: mode %d, %s + %s, gold weight %.1f%%, base %.2f lots, multiplier %.2f, trigger mode %d at %.2f%%, "
                     "TP %.2f%%, divergence %.2f%%, max levels %d, basket cut %.2f%%, cut pause %d hours, run tag '%s'",
                     (int)InpMode, InpGoldSymbol, InpIndexSymbol, InpGoldWeightPct, InpBaseGoldLots, InpMultiplier,
                     (int)InpAddTriggerMode, InpAddTriggerPct, InpBasketTPPct, InpDivergencePct, InpMaxLevels,
@@ -1112,18 +1525,37 @@ void OnDeinit(const int reason)
    PrintFormat("GLFX SUMMARY mode=%d baskets=%I64d cycles=%I64d take_profit=%I64d divergence_cut=%I64d breakeven=%I64d "
                "stop_out=%I64d closed_externally=%I64d incomplete_basket=%I64d basket_cut=%I64d max_level=%d max_exposure=%.2fx "
                "min_margin_level=%.1f%% tester_min_margin_level=%.1f%% skipped_adds_margin=%I64d failed_baskets=%I64d "
-               "longest_cycle_days=%.1f stop_out_seen=%s halted=%s open_cycle=%s balance=%.2f log_lines=%d",
+               "longest_cycle_days=%.1f stop_out_seen=%s halted=%s open_cycle=%s balance=%.2f log_lines=%d leg1=%I64d leg2=%I64d leg3=%I64d",
                (int)InpMode, g_basketsOpened, g_cyclesDone, g_exitCount[GLFX_EXIT_TP], g_exitCount[GLFX_EXIT_DIVERGENCE],
                g_exitCount[GLFX_EXIT_BREAKEVEN], g_exitCount[GLFX_EXIT_STOPOUT], g_exitCount[GLFX_EXIT_EXTERNAL],
                g_exitCount[GLFX_EXIT_INCOMPLETE], g_exitCount[GLFX_EXIT_CUT], g_maxLevel, g_maxExposure, g_minMarginLevel, testerMinMargin,
                g_skippedAddsMargin, g_failedBaskets, g_longestCycleSec / 86400.0, g_stopOut ? "yes" : "no",
-               g_halted ? "yes" : "no", g_inCycle ? "yes" : "no", AccountInfoDouble(ACCOUNT_BALANCE), g_logLines);
+               g_halted ? "yes" : "no", g_inCycle ? "yes" : "no", AccountInfoDouble(ACCOUNT_BALANCE), g_logLines, g_legCount[0], g_legCount[1], g_legCount[2]);
+   for(int i = 0; i < ArraySize(g_books); i++) delete g_books[i];
+   ArrayFree(g_books);
   }
 
 void OnTick()
   {
-   if(g_halted)
-      return;
+   int books = ArraySize(g_books);
+   if(books > 0 || (InpLotPctOfBalance > 0 && g_inCycle)) RefreshTrailRecords();
+   if(g_halted && books == 0) return;
+   MqlTick tg, ti;
+   if(books > 0)
+     {
+      if(!QuotesFresh(tg, ti)) return;
+      for(int i = books-1; i >= 0; i--)
+         if(g_books[i].runner)
+           {
+            double ratio = 0.0;
+            bool hasPositions;
+            bool valid = TrailRatio(g_books[i], ratio, hasPositions);
+            int forced = g_stopOut ? TRAIL_SO : TRAIL_DISTANCE;
+            if(!hasPositions && !g_stopOut && g_books[i].target < 3) forced = TRAIL_EXTERNAL;
+            ManageTrail(i, valid, ratio, forced);
+           }
+     }
+   if(g_halted) return;
    if(g_stopOut && !g_inCycle)
      {
       g_halted = true;
@@ -1132,8 +1564,7 @@ void OnTick()
      }
    if(!g_inCycle && TimeCurrent() < g_nextEntryCheck)
       return;
-   MqlTick tg, ti;
-   if(!QuotesFresh(tg, ti))
+   if(books == 0 && !QuotesFresh(tg, ti))
       return;
    if(g_inCycle)
       ManageCycle(tg, ti);
@@ -1166,13 +1597,14 @@ void WritePassSummary(const bool stopOut)
      }
    if(FileWrite(file, "max_levels", "cut_pct", "baskets", "cycles", "take_profit", "divergence_cut", "breakeven",
                 "stop_out", "closed_externally", "incomplete_basket", "basket_cut", "max_level", "min_margin_level",
-                "stop_out_seen", "net", "equity_dd_rel_pct", "equity_dd_pct", "equity_dd_money", "trades", "balance") == 0 ||
+                "stop_out_seen", "net", "equity_dd_rel_pct", "equity_dd_pct", "equity_dd_money", "trades", "balance", "leg1", "leg2", "leg3") == 0 ||
       FileWrite(file, InpMaxLevels, InpBasketCutPct, g_basketsOpened, g_cyclesDone, g_exitCount[GLFX_EXIT_TP],
                 g_exitCount[GLFX_EXIT_DIVERGENCE], g_exitCount[GLFX_EXIT_BREAKEVEN], g_exitCount[GLFX_EXIT_STOPOUT],
                 g_exitCount[GLFX_EXIT_EXTERNAL], g_exitCount[GLFX_EXIT_INCOMPLETE], g_exitCount[GLFX_EXIT_CUT],
                 g_maxLevel, g_minMarginLevel, (int)stopOut, TesterStatistics(STAT_PROFIT),
                 TesterStatistics(STAT_EQUITY_DDREL_PERCENT), TesterStatistics(STAT_EQUITYDD_PERCENT),
-                TesterStatistics(STAT_EQUITY_DD), (long)TesterStatistics(STAT_TRADES), AccountInfoDouble(ACCOUNT_BALANCE)) == 0)
+                TesterStatistics(STAT_EQUITY_DD), (long)TesterStatistics(STAT_TRADES), AccountInfoDouble(ACCOUNT_BALANCE),
+                g_legCount[0], g_legCount[1], g_legCount[2]) == 0)
       Log(StringFormat("cannot write pass summary %s (error %d)", path, GetLastError()));
    FileClose(file);
   }
@@ -1181,6 +1613,7 @@ void WritePassSummary(const bool stopOut)
 double OnTester()
   {
    bool stopOut = g_stopOut || StopOutInHistory(0);
+   FinishTesterLegs(stopOut);
    if(InpRunTag != "")
       WritePassSummary(stopOut);
    if(stopOut)

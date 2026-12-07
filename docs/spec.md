@@ -1,6 +1,6 @@
 # Specification: EA and first experiment
 
-Version 1.04 (implemented in `MQL5/Experts/GreenLabFx_GoldSpxBasketMartingale.mq5`). Written by Claude (Claude Code) from Piotr's design; Piotr approves every change.
+Version 1.05 (implemented in `MQL5/Experts/GreenLabFx_GoldSpxBasketMartingale.mq5`). Written by Claude (Claude Code) from Piotr's design; Piotr approves every change.
 
 ## 1. Terms
 
@@ -121,6 +121,24 @@ Enums are defined in the main `.mq5` file and always set **numerically** in test
 Take-profit and basket-loss addition thresholds are relative to the invested notional since EA v1.03 (1 Dec 2026). v1.02 measured them against the account
 balance B0: with a 0.01-lot basket worth about a quarter of a 10,000 USD account, a 2% threshold meant an 8% basket
 move, so the first S1 map showed almost no additions; it was stopped.
+
+### EA v1.05
+
+| Input | Default | Unit or meaning |
+|---|---:|---|
+| `InpTrailMode` | 0 | 0 uses v1.04 exits, 1 selects version A, 2 selects version B |
+| `InpTrailArmPct` | 1.0 | Arming threshold as a percentage of invested entry notional |
+| `InpLeg1TrailPct` | 0.1 | First leg's distance below peak, percentage points |
+| `InpLeg2TrailPct` | 0.5 | Second leg's distance below peak, percentage points |
+| `InpLeg3TrailPct` | 2.0 | Third leg's distance below peak, percentage points |
+| `InpLeg3MaxHours` | 0 | Hours from arming to mandatory exit of all remaining legs, zero disables |
+| `InpLotPctOfBalance` | 0 | Percentage of closed balance allocated to the basket, zero uses the fixed base |
+
+In martingale mode, trailing replaces the take-profit exit. A basket arms when its P/L, including the configured swap and commission estimate, reaches the arming threshold. Arming freezes additions and disables the breakeven exit. Each ticket with *n* volume steps allocates *floor(n/3)* steps to each of the first two legs and the remainder to leg 3. Empty legs close at arming. From arming, track the peak ratio of remaining P/L to remaining invested notional. Each leg closes on a drawdown of its configured distance from that peak. Distances must be positive and ordered from smallest to largest. A divergence cut closes all legs still in the active basket. Timed exits use the first tradable fresh quote at or after the deadline.
+
+Version A starts the restart delay when the basket is flat. Version B detaches the remaining third leg once legs 1 and 2 have closed and starts the delay at detachment. Each runner retains its peak and arming time. Its stop is the greater of break-even and its peak minus the third distance. Runners are exempt from the divergence cut and remain in account equity and margin. The EA tracks tickets separately across cycles and restores the original step counts and pending closes on restart. Partial closes require a hedging account.
+
+For a positive sizing percentage (up to 100), the initial gold lots equal the balance times the allocation fraction times the gold weight fraction, divided by the gold contract size times the current ask. Round to the symbol's volume step and apply its volume limits. The cycle retains that base for additions. Index sizing follows ?2.
 
 ## 6. Engineering rules (demo- and live-ready)
 

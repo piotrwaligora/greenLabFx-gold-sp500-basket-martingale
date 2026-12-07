@@ -263,6 +263,26 @@ results are reproduced exactly; 2013-2026 turns out to be the best regime in the
 - Piotr's criterion (+4 points over S&P 1×, DD ≤ 30%): never met by 2× or 3×; by 1× half/half with rebalancing only
   in the 1970s decade (and 5-7% of the rolling windows).
 
+### Study T3: three-leg trailing exit (done 7 December 2026; spec docs/trailing3-spec.md, results/trail3)
+
+Piotr reopened the trailing line on 6 Dec (three legs of 1/3: fast, medium, slow trend follower, a time limit on the
+slow leg; version A "waiting" = no new basket while a leg is open, version B "runner" = leg 3 detaches with a
+break-even floor). EA v1.05; simulator screen (1,029 configurations) then 138 MT5 passes (22 optimisations, grid
+extended at the edges by pre-recorded amendments 1-5). 30,000 USD, base 0.03 lot, full period.
+
+- **Family D runner passes the plateau rule:** CAGR/DD 0.55-0.64 (7.0-7.8% a year, DD 10.9-13.9%) over arming
+  0.125-0.5% x leg-3 distance 3-5% x holding >= 4,380 h; no trailing 0.35. B runner 0.52-0.54. First result of the
+  project above 0.5 on a plateau (MT5, tester swap basis; official estimate within 0.03).
+- **A cap of 2 additions keeps D runner at 0.62 (uncapped 0.63)** and halves the capital needed to survive a joint
+  40% fall of gold and the S&P 500 (28,000 instead of 61,000 USD at 0.03 lot).
+- Version A (waiting): high single points (D 0.68) with neighbours at 0.11-0.34 and 3-4% a year: not robust.
+  One leg instead of three (simulator, 10,000 / 0.01): worse (D at most 0.39).
+- **Risk:** at the 2026-10-09 prices a fixed 0.03 lot is a basket worth 84% of 30,000 (26% at the 2013 start). A
+  joint fall like 1980-82 (-37%) or 2008 (-30%) would stop out C and uncapped D; trailing does not change the loss
+  phase. Three legs need >= 0.03 lot, so they cannot be run safely at 10,000.
+- Same 13 years searched many times: the closed data remain the real test. Piotr: trailing is the last study of
+  greenLabFx; a final project report follows.
+
 ### Conclusion of study #5 (7 December 2026)
 
 ETF rules on S&P 500 alone and gold + S&P 500 (spec `docs/study5-spec.md`, numbers `results/study5/README.md`):
