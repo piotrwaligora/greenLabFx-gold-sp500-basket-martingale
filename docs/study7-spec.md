@@ -242,6 +242,30 @@ gold product is futures-based (Appendix A) while the model uses spot gold minus 
 currency effect, broker commissions or FX conversion fees (0.1-0.5% per conversion at typical Polish brokers would
 add to the 0.1% transaction cost); IKE yearly limit ignored.
 
+## Amendment 1 (7 December 2026, ~19:20, after the study #5 report, before any computation of this study)
+
+Piotr's GO for phase 1: 7 Dec 2026 ~19:13 ("Tak, start #7"), scope S&P 500 + gold + cash, with the families named
+from the study #5 report (`results/study5`, research-b `out/study5/choice.csv`). They replace the default of §2.3.
+
+| Family | Study #5 configuration (family centre) | Study #5 label |
+|---|---|---|
+| **V = F8+9** | N 200, b 2%, check M, off 0×, W 20, target 20%, cap 2, yearly | (c) at w = 0 (P1 centre, A1) and (b) at w = 50 (P2 centre, A) |
+| **D = F8+12** | N 200, b 2%, check M, off 0×, X 20%, cut 0×, resume peak, B 1, yearly | (a) defensive, w = 50 |
+
+(b) and (c) are one configuration at two gold weights, so this study has two families. Consequences, fixed now:
+
+- **Leverage dimension of V**: F8+9 has no base leverage B (exposure = target / σ up to the cap), so for V the
+  leverage parameter is the **cap {1, 2}** instead of B {1, 2}; G {full, 1×} applies to cap 2. The §4 counts per
+  family are unchanged (w = 0: cap 1, 2; w > 0: cap 1, cap 2 G full, cap 2 G 1×).
+- **D**: B {1, 2} as §3 (cut 0× and off 0× are defined at both); at B = 2 it is study #5's (f') with resume peak
+  instead of signal (the study #5 report shows the signal resume can stay in cash for years; peak has no such trap).
+- **Neighbours** (study #5 §5 grid, one step, eligible only): V: N 150, N 250, b 0, off switch (w > 0), target 15%,
+  W 60 (6); D: b 0, check W, off switch (w > 0), X 15%, X 25%, resume signal, B 2 (7).
+- **Gold 2× cost sensitivity** (stage 2, chosen configurations with a gold leg above 1×): gold 2× TER 2.33% (the
+  WisdomTree Gold 2x PRIIPs KID total cost noted in the study #5 report) instead of 0.98%.
+- Validation §10.1 uses study #5 rows: V at w = 0 = (c) on the A windows starting 1971-09 or later and on B; V at
+  w = 50 = (b); D at w = 50 = (a); F0 w = 50 B 1 yearly = the benchmark; within 0.1 point (IRR and max DD).
+
 ## Appendix A. Funds available to a Polish investor (searched 7 Dec 2026; not a recommendation)
 
 Sources: issuer pages and justETF / extraETF / analizy.pl profiles, accessed 7 Dec 2026; fund sizes are approximate
