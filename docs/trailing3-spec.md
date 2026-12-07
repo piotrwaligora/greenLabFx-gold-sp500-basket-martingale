@@ -79,3 +79,57 @@ can pass (validated simulator); B and C rows are indicative.
 - MT5 results are final and override the screen. Reported next to them: simulator vs MT5 trades and net
   (agreement within 5% expected for D).
 - Closed data stays closed: nothing before 2013-10-16 or after 2026-10-09.
+
+## Amendment 1 (6 December 2026, 13:25; before any MT5 number of families B and C was seen)
+
+Recorded after the screen and after the first three MT5 optimisations (family D). Piotr's decisions in brackets.
+
+1. **MT5 grid** (Piotr: a narrowed MT5 optimisation of about 8 hours instead of the 6-18 single runs of §4):
+   per family and version, `InpLeg3TrailPct` x `InpLeg3MaxHours` around the screen's best configuration, with the
+   arming level fixed per run at two values; the grid goes past the screen's edges (X3 up to 10%, arming down to
+   0.25 x TP, time limit up to 8,760 h); X1 and X2 fixed at the screen's best (they changed little). 12 runs of 6
+   passes (RAM: at most about 7 agents). Orders: research-b `orders/glfx-t3opt.json`.
+2. **Two answers, both reported** (Piotr: "i tak, i tak" - the best point and the family; he decides later which
+   one is likelier to repeat):
+   - *Best point*: the highest CAGR/DD.
+   - *Trailing family*: the configuration with the highest **neighbourhood score** = the lowest CAGR/DD of the
+     configuration and all its one-step neighbours (simulator: X1, X2, X3, time limit, arming; MT5: X3, time limit,
+     arming), among configurations whose every full calendar year 2014-2025 has a non-negative official result.
+     Ties: higher CAGR. The family's .set is that centre, not the best point.
+3. **Official basis for MT5 passes**: optimisation reports carry no deal list, so the official number = MT5 tester
+   basis + (simulator official - simulator tester) of the same configuration (nearest simulator configuration when
+   the MT5 point lies outside the simulator grid; marked so). Single MT5 runs of the chosen .set files are left to
+   Piotr (his request: he runs the best parameters himself).
+
+## Amendment 2 (6 December 2026, 13:30; Piotr: replan runs at the edges so that the final report is solid)
+
+Family D, before the last D run (version B, arming 0.5 x TP) and before any B or C number: the best points sit on
+the MT5 grid edges, so four more optimisations go past them (research-b `orders/glfx-t3ext1.json`): version A at
+arming 0.125 x TP (X3 5-10, 168-336 h) and at 0.25 x TP with X3 10-15 (168-336 h); version B at arming 0.125 and
+0.25 x TP with X3 3-5 and 2,190-4,380 h. Points that repeat an earlier pass are a reproducibility check. The same
+best-point / family rule (amendment 1) applies to the union of all passes of a family and version. Families B and C
+get the same treatment after their runs if their best points sit on an edge (amendment 3, written before their
+extension runs).
+
+## Amendment 3 (6 December 2026, 19:15; before any number of family C version B)
+
+Best points on MT5 grid edges: B version B (lowest X3 5, arming 1 x TP the lower of its two values) and C version A
+(arming 0.5 x TP the higher of its two values, 168 h the longer time). Four more optimisations
+(research-b `orders/glfx-t3ext2.json`): B version B at arming 0.5 and 1 x TP with X3 3-5 and 4,380-8,760 h; C version A
+at arming 0.5 and 0.75 x TP with X3 5-10 and 168-336 h. C version B is judged when its runs end (amendment 4 only if
+it also sits on an edge). B version A gets no extension (0.32-0.35 everywhere, no better than without trailing).
+
+## Amendment 4 (6 December 2026, 20:08; Piotr's request)
+
+Family D was tested without a cap on additions, which needs the most capital to survive a joint 40% fall of gold and
+the S&P 500 (stress table in the report). Two more optimisations (research-b `orders/glfx-t3ext3.json`): family D with
+its trailing family centres (runner: arming 0.25%, X1 0.5, X2 1, 4,380 h, X3 4-5; waiting: arming 0.25%, X1 0.5, X2
+1.5, 168 h, X3 5-7.5) and `InpMaxLevels` 1-3. Reported next to the uncapped results with the capital each cap needs.
+C version B (best 0.43, family floor 0.41, on the arming and X3 edges) gets no extension: it is below 0.5 and the
+study ends with this report (Piotr: trailing is the last study).
+
+## Amendment 5 (6 December 2026, 23:35)
+
+After amendment 2 the family D runner reads 0.55-0.64 over arming 0.125-0.5% x X3 3-5% x 4,380-8,760 h, best at
+X3 = 3, again the lowest value tested. One more optimisation (research-b `orders/glfx-t3ext4.json`): arming 0.25%,
+X3 1.5-2.5, 4,380-8,760 h, queued after amendment 4.
