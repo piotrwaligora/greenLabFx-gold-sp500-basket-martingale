@@ -254,6 +254,43 @@ to 1928 for the S&P alone.
 - An MT5 CFD lags a fund on the same assets by 2-4 points a year: it pays financing on the whole notional and gets no
   dividends.
 
+### 4.6 Choosing the fund portfolio (study #7)
+
+The last study asked the practical question: S&P 500 alone or with gold, and how much gold; 1× or 2×, and when;
+how often to rebalance. Gold weights 0-70% were run through plain holding and through the two rule families that held
+in study #5, at their middle settings, with no tuning: **V** = 200-day moving average + volatility targeting at 20%
+(exposure 0-1× or 0-2×), and **D** = moving average + a 20% drawdown floor. The weight was chosen by the plateau rule
+on 1971-2011 only (362 ten-year windows) and then tested unchanged on 2013-2026. The simulator reproduces study #5
+to 0.00 points on 2,439 windows.
+
+| Monthly purchases, no tax | Gold | Exposure | 1971-2011 IRR / max DD | 2013-2026 IRR / max DD |
+|---|---|---|---|---|
+| Variant 1, main | 40% | 0-2×, gold 2× | 16.0% / 34% | 16.4% / 23% |
+| Variant 2, UCITS only | 50% | S&P 0-2×, gold 0-1× | 13.4% / 33% | 14.1% / 16% |
+| Variant 3, calm | 20% | 0-1× | 11.5% / 27% | 11.2% / 12% |
+| Benchmark: gold + S&P 50/50, 1× | 50% | 1× | 9.6% / 39% | 14.4% / 20% |
+| S&P 500 alone, 1× | 0% | 1× | 9.6% / 56% | 14.7% / 34% |
+| Gold + S&P 50/50, 2×, no rules | 50% | 2× | 11.3% / 76% | 23.0% / 36% |
+
+- **Gold helps inside the rule.** With rule V at 0-2×, 20-40% gold beats the S&P alone over 1971-2011: a median
+  ten-year IRR of 14.1% instead of 13.3%, 9.1% instead of 7.6% in the worst tenth of windows, and a 34% instead of a
+  40% drawdown. In the 2013-2026 test, 20-30% gold added 0.4-1.1 points and 40% cost 0.7 points.
+- **2× belongs inside the rule, not outside it.** Plain 2× drew down 63-88% in history. Volatility-targeted 0-2× beat
+  0-1× in 98% of 1971-2011 windows (median +3.7 points), in every decade, for 10 more points of drawdown. Full 2× is
+  taken only above the moving average and at volatility of 10% or less; below the average the sleeve goes to cash.
+- **Rebalancing: once a year or at a ±10-point band, the result is the same.** Not rebalancing earns 0.3-0.7 points
+  more with a deeper drawdown. Switching by new contributions only, with no sales, removes the protection: the drawdown
+  goes back to 69-74%.
+- **Taxes decide a lot.** In a Polish tax-free IKE account the rule keeps its numbers; with 19% capital-gains tax every
+  exit to cash is a taxable sale and costs 1.9-2.7 points a year.
+- **No variant clears +4 points over the benchmark in the test period**, the strict criterion K1. Over 1971-2011 all
+  three beat it by 1.9-6.4 points with a smaller drawdown. The rule works as insurance against a long bear market, and
+  that insurance costs something in calm years like 2013-2026.
+
+The study also produced a monthly tool, a one-page recipe and a list of UCITS funds, kept in the private workspace.
+Each variant comes with thresholds that say when to stop trusting the rule, such as a drawdown above 44% or more than
+3.7 years under the peak for variant 1 ([results/study7](results/study7/README.md)).
+
 ## 5. Conclusions
 
 1. **Gold and the S&P 500 are a genuinely good pair.** Their correlation is about zero over 55 years, and a 50/50
@@ -265,6 +302,10 @@ to 1928 for the S&P alone.
 4. **Holding the assets is the better instrument.** The same return per unit of risk is available in plain funds from
    a few hundred dollars, with no margin call, no VPS and no code to maintain. A clear negative result is still a
    result: it saves real money.
+5. **For a fund portfolio, the rule matters more than the leverage.** 20-50% gold with a moving-average filter and
+   volatility-targeted 0-2× exposure gave the best long-run trade-off over 1971-2011. In 2013-2026 the main variant
+   stayed ahead of the benchmark (16.4% vs 14.4%) and the calmer ones trailed it with smaller drawdowns, so none met
+   the strict criterion of +4 points.
 
 ## 6. Limitations
 
@@ -292,6 +333,7 @@ to 1928 for the S&P alone.
 | #4 | Gold + S&P funds 1×/2×/3× over 1971-2026, taxes | [docs/study4-spec.md](docs/study4-spec.md) | [results/study4](results/study4/README.md) |
 | T3 | Three-leg trailing exit, families B, C, D | [docs/trailing3-spec.md](docs/trailing3-spec.md) | [results/trail3](results/trail3/README.md) |
 | #5 | Fund risk rules: moving average, volatility target, drawdown floor, rebalancing | [docs/study5-spec.md](docs/study5-spec.md) | [results/study5](results/study5/README.md) |
+| #7 | Fund portfolio: gold weight, 1× or 2×, rebalancing, taxes | [docs/study7-spec.md](docs/study7-spec.md) | [results/study7](results/study7/README.md) |
 
 Decisions and the reasoning between studies: [docs/backlog.md](docs/backlog.md).
 
