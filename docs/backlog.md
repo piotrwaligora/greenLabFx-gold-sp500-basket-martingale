@@ -299,6 +299,27 @@ trend filter SMA, volatility targeting, drawdown floor, rebalancing and three pa
 - PIT 19% costs the rules 0.5-1.5 points; switching by deposits only loses almost all protection.
 - Plain gold + S&P 2× yearly meets K2 in every test window but in 2% of 1971-2011 windows (DD up to 76%).
 
+### Conclusion of study #7 (7 December 2026; the last study of the project)
+
+Gold weight 0-70%, 1×/2×, rebalancing and taxes for the SMA200 + volatility-target rule (V) and the defensive floor
+rule (D) from study #5 (spec `docs/study7-spec.md` + amendment 1, numbers `results/study7/README.md`), chosen on
+1971-2011, tested unchanged on 2013-2026; plus a monthly decision tool (research-b `tools/scratch/etf_monthly.py`).
+
+| Monthly purchases, no tax | 1971-2011 | 2013-2026 | 10-year windows A: median / 10th pct |
+|---|---|---|---|
+| Benchmark gold + S&P 50/50 1× yearly | 9.6%, DD 39% | 14.4%, DD 20% | 8.1 / 5.3% |
+| V, 40% gold, leverage 0-2× | 16.0%, DD 34% | 16.4%, DD 23% | 14.1 / 9.1% |
+| V, 50% gold, S&P 0-2×, gold ≤ 1× (UCITS only) | 13.4%, DD 33% | 14.1%, DD 16% | 12.1 / 8.7% |
+| V, 20% gold, 0-1× | 11.5%, DD 27% | 11.2%, DD 12% | 10.8 / 8.8% |
+
+- With rule V, 20-40% gold beats the S&P 500 alone on return and drawdown in 1971-2011; the chosen weight is 40%
+  (gold 2×), 50-60% (gold ≤ 1×) or 20% (no leverage).
+- 2× only inside the rule (leverage = 20% / volatility, cash below SMA200): +3.7 points over 0-1× in 98% of the
+  1971-2011 windows at +10 points of drawdown. Plain 2× never qualifies.
+- Yearly and band rebalancing are equal; IKE matters (PIT 19% costs 1.9-2.7 points); no-sale switching fails.
+- K1 (+4 points, DD ≤ 30%) is not met in the test by any variant; the rules are insurance against long bear markets
+  (1973-74, 2000-02, 2008) that costs return in calm regimes such as 2013-2026.
+
 ## Considered, low priority
 
 - **Both-legs profit exit** (close when each leg is up at least Y%): a stricter form of the basket take profit. It
