@@ -212,6 +212,31 @@ implemented by one Codex gpt-6.2-astra run (high effort), reviewed by Claude. He
 Piotr's signal and when neither his MT5 nor studies #5/#6 are computing. Outputs: research-b `out/study7/`; this
 repository `results/study7/` (README + CSV), the conclusion in `docs/backlog.md`; Piotr's report in Polish.
 
+## 12. Final deliverable: a self-contained mechanism (Piotr, 7 Dec 2026 ~19:07)
+
+Study #7 is the last study of the project: Piotr wants a mechanism he can use for years without further research.
+Phase 1 therefore ends in three parts, all in plain Polish, presented as research results, not personal advice:
+
+1. **One-page recipe** (`Desktop\forex\glfx-etf-narzedzie\PRZEPIS.txt`, also in RAPORT-7): which funds (ticker /
+   ISIN from Appendix A, rechecked at writing time), what weights, 1× or 2× and the switching rule in one or two
+   sentences, when to rebalance, taxes (IKE / PIT19 / no-sale variant and what each costs in the study), and the
+   monthly checklist (5-6 points). When the study gives no clear winner, the recipe shows the 2-3 configurations Piotr
+   chooses between, with one line each on what he gains and gives up.
+2. **The tool** of §9 with `JAK-UZYWAC.txt` (installation-free: one Python command, the CSV formats, how to add a
+   month of prices, one worked example with input files and output).
+3. **"Kiedy przestać ufać regule"**: triggers fixed in the report from the study's own numbers before any live use,
+   checked by the tool from `journal.csv` (thresholds only, no statistics on live data): (a) the live drawdown of the
+   portfolio's unit value exceeds the configuration's worst drawdown in A and B by more than 10 points; (b) the
+   portfolio stays under a previous high longer than the configuration's longest time under water in A and B;
+   (c) over a completed 10-year live window, the IRR is below the configuration's worst 10-year window in A and B;
+   (d) structural changes that break the model: a fund closes or changes index or leverage, TER or swap cost rises by
+   more than 0.5 point, the 2× product becomes unavailable, financing (overnight rate + spread) exceeds T-bill + 1.5,
+   or Polish tax rules for IKE / PIT change. Each trigger states what to do: (a)-(c) re-examine the rule, not trade on
+   it blindly; (d) re-map the fund or fall back to the 1× version of the same configuration.
+
+The scope stays S&P 500 + gold + cash unless Piotr extends it (bonds or world equities would need an amendment
+before computing).
+
 Simplifications (as study #5 plus): gold funds before 2004 and daily-reset funds before 2006 are hypothetical; the 2×
 gold product is futures-based (Appendix A) while the model uses spot gold minus T-bill + 0.5 financing; no PLN
 currency effect, broker commissions or FX conversion fees (0.1-0.5% per conversion at typical Polish brokers would
